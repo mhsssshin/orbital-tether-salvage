@@ -11,6 +11,14 @@ out.
   no external physics library.
 - **Bundle:** ~107 KiB raw / ~35 KiB zipped (initial download far under the 4 MB target).
 
+![Orbital Tether — title](docs/title.png)
+
+| Tether & tow | Deep-zone salvage |
+| --- | --- |
+| ![Tethering a crate](docs/tether.png) | ![Zone 3 debris field](docs/deep-zone.png) |
+
+![Carrier dock](docs/dock.png)
+
 > ⚠️ This repository contains the game source and build tooling only. It has **not** been
 > uploaded or submitted to the CrazyGames portal.
 
@@ -136,7 +144,10 @@ npm run build
 python3 tests/e2e.py          # needs playwright + chromium
 ```
 
-`tests/smoke.py` and `tests/flow.py` are smaller probes for quick visual checks.
+Supporting probes: `tests/smoke.py` (boot + screenshots), `tests/flow.py` (tether/tow/sling),
+`tests/deep_zone.py` (zones 2-4 hazards), `tests/fps.py` (active-body count and frame rate at
+1920×1080), `tests/persist.py` (save round-trip and pause), `tests/subpath.py` (served from a
+nested folder, as the portal does) and `tests/shots.py` (docs screenshots).
 
 ## Notes
 
