@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/
+.vite/
+tests/artifacts/
+tests/__pycache__/
+*.log
+.DS_Store

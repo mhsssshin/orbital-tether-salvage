@@ -1,0 +1,154 @@
+# Orbital Tether — Zero-G Salvage
+
+A 2D zero-gravity **physics tether action & extraction** web game built for CrazyGames
+(Desktop Web & Mobile Web, 16:9). Grapple derelict cargo, sling it into turrets, haul it
+back to the carrier's tractor beam, and push deeper for richer salvage before the fuel runs
+out.
+
+- **Stack:** TypeScript 5 + Vite 5 (`base: './'`), HTML5 Canvas 2D, Web Audio API (all SFX
+  synthesised at runtime — no audio assets), CrazyGames HTML5 SDK v3.
+- **Physics:** custom deterministic 60 Hz fixed-timestep rigid bodies + hooke's-law tether,
+  no external physics library.
+- **Bundle:** ~107 KiB raw / ~35 KiB zipped (initial download far under the 4 MB target).
+
+> ⚠️ This repository contains the game source and build tooling only. It has **not** been
+> uploaded or submitted to the CrazyGames portal.
+
+## Play
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:5173
+npm run build        # type-check + production build into dist/
+npm run preview      # serve dist/
+npm run package      # dist/ -> release/orbital-tether-salvage-v1.0.0.zip
+```
+
+Open the built game from a static file server (the SDK script and ES modules need HTTP).
+
+## Controls
+
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Thrust | `W A S D` / arrow keys | left floating joystick |
+| Tether (fire / hold) | hold left mouse | hold **TETHER** (auto lock-on) |
+| Throw (slingshot) | release left mouse | release **TETHER** |
+| Boost | `Shift` / `Space` | **BOOST** |
+| Cut all lines | `Q` / right click | **RELEASE ALL** |
+| Dock | `E` (in the beam) | **DOCK** button |
+| Pause | `P` / `Esc` | `❚❚` button |
+| Mute | `M` / speaker button | speaker button |
+
+The wire reels in while attached; keep thrusting sideways to build tangential speed and the
+release turns the payload into a 1.25× projectile (≥ 260 px/s) that smashes turrets and
+locked vaults.
+
+## Game loop
+
+1. **Launch** — one click from the title screen; 200 px ahead a golden crate waits with the
+   `HOLD CLICK TO TETHER` → `DRAG TO CARRIER` guide.
+2. **Salvage** — seven cargo types (Alloy Scrap, Cryo Canister, Armored Vault, Volatile Fuel
+   Drum, Quantum Core, Fuel Cell Pod, Repair Nanites) plus Zone 4's Titan Reactor Core.
+3. **Extract** — drag cargo into the carrier's green tractor beam to settle it for credits.
+   Fuel burns, the hull takes turret/drone/mine/storm damage; fail with cargo on the line and
+   the emergency-tow offer appears.
+4. **Upgrade** — spend credits in the dock on six permanent upgrades (thrusters, winch,
+   multi-tether 1→4 lines, fuel reserve, reinforced hull, salvage scanner).
+
+Zones are seamless radial bands from the carrier: `Debris Ring 1×` (0–1,500 px),
+`Scrapyard Defense 2×` (1,500–3,000), `Mag-Storm Belt 3.5×` (3,000–4,500),
+`Singularity Wreck 5×` (4,500–6,000).
+
+## Architecture
+
+```text
+src/
+├── main.ts                     # SDK.init() -> SaveManager.load() -> Engine.start()
+├── core/
+│   ├── Engine.ts               # fixed 60 Hz loop, tether play, extraction, ads, lifecycle
+│   ├── InputManager.ts         # keyboard + mouse aim + touch stick/buttons
+│   ├── AudioManager.ts         # procedural thruster/ratchet/impact/explosion/settle synth
+│   └── SaveManager.ts          # SDK.data wrapper + localStorage fallback
+├── sdk/CrazyGamesAdapter.ts    # SDK v3 boundary (local / crazygames / disabled / AdBlock)
+├── physics/
+│   ├── PhysicsWorld.ts         # rigid integration, circle/OBB contacts, 256 px spatial hash
+│   └── TetherConstraint.ts     # spring-damper rope, inverse-mass reaction, sling release
+├── game/
+│   ├── WorldGenerator.ts       # zone-weighted procedural slots + pooling/respawn
+│   ├── Carrier.ts              # airlock, tractor beam, dock geometry
+│   ├── Hazards.ts              # turrets, hunter/guardian drones, mines, EM storm, gravity well
+│   └── data/                   # cargo.ts, upgrades.ts, zones.ts, locales.ts (en/ko)
+└── ui/
+    ├── WorldRenderer.ts        # industrial vector art, tension glow, particles, radar
+    └── DockOverlay.ts          # HUD, title, dock, pause, ad modals, mobile controls
+```
+
+Physics constants: `FIXED_DT = 1/60`, `MAX_FRAME_DT = 0.05`, `GRID_CELL = 256`,
+`SLING_THRESHOLD = 260 px/s`, `SLING_BOOST = 1.25`, 45 ms hitstop on heavy impacts.
+
+## CrazyGames SDK v3 integration
+
+- `index.html` loads `https://sdk.crazygames.com/crazygames-sdk-v3.js` before anything else.
+- `loadingStart()` → `loadingStop()` around boot; `gameplayStart()` on launch;
+  `gameplayStop()` on dock, pause, payout and emergency modals.
+- `happytime()` on Titan Reactor Core recovery and on a new best payout.
+- **Ads** (`CrazyGamesAdapter.requestAd`):
+  - Midgame — on `LAUNCH SORTIE` after two docked sorties (the SDK paces it further).
+  - Rewarded #1 `EMERGENCY TOW` — cargo ≥ 100 CR lost, once per sortie; alternatives
+    `PAY FEE` (20 %, min 100 CR) and `ABANDON CARGO`.
+  - Rewarded #2 `2× PAYOUT` — payout ≥ 300 CR; `CLAIM 1×` is always the same size/font.
+  - Rewarded #3 `OVERDRIVE MAGNET` — dock screen only; alternative `BUY 150 CR`.
+  - Ad request shows a blocking spinner; `adStarted` mutes audio and freezes physics;
+    `adFinished` / `adError` restore both. No custom fullscreen or external links.
+- **Cloud save:** `orbital_tether_save_v1` via `SDK.data.setItem/getItem`, with
+  `localStorage` as the fallback (credits, upgrade levels, best payout, best zone, totals,
+  mute, titan flag).
+- **Locale:** English by default, Korean when `SDK.user.systemInfo.locale` starts with `ko`.
+- **Fallback:** if the SDK is absent, refused to init, blocked by an ad blocker or returns an
+  `adError`, the game keeps playing; rewarded buttons show `AD UNAVAILABLE` and the free
+  alternatives stay active.
+
+### QA switches (development only)
+
+| Query | Effect |
+| --- | --- |
+| `?sdk=off` | never touch the network SDK (offline QA) |
+| `?ads=disabled` / `?adblock=1` | behave like Basic Launch / AdBlock |
+| `?ads=sim` | simulate a portal that serves ads (exercises rewarded/midgame paths) |
+| `?lang=ko` | force the Korean locale |
+| `?qa=1` | expose `window.__OT.qa` hooks used by the automated suite |
+
+## Verification
+
+`tests/e2e.py` (Python + Playwright, runs against `dist/`) checks:
+
+- one-click launch, tether capture, tow, settle, sling release, dock, upgrades, payout and
+  emergency modals at **821×462, 907×510, 1920×1080, 800×450** and a touch layout at 800×450;
+- HUD elements inside the viewport, pairwise non-overlapping, legible font sizes, dock panel
+  scrollable rather than clipped;
+- AdBlock/Basic-Launch fallback, simulated rewarded + midgame ads, 2× payout accounting;
+- a mocked CrazyGames SDK recording `loadingStart/Stop`, `gameplayStart/Stop`, `happytime`,
+  `requestAd('midgame'|'rewarded')` and `data:orbital_tether_save_v1`;
+- zero console errors.
+
+```bash
+npm run build
+python3 tests/e2e.py          # needs playwright + chromium
+```
+
+`tests/smoke.py` and `tests/flow.py` are smaller probes for quick visual checks.
+
+## Notes
+
+- No third-party art, audio or fonts are bundled; every sprite and sound is generated at
+  runtime, which keeps the package tiny and licensing clean.
+- Destruction is machinery-only (turrets, drones, crates), in line with PEGI 12.
+- Never committed: `node_modules/`, `dist/`, `release/`, test artifacts (see `.gitignore`).
+
+### 한국어 요약
+
+무중력 우주 폐기장에서 자석 와이어로 잔해를 낚아채 모선까지 끌고 와 정산하고, 더 깊은
+구역(최대 5배 가치)에 도전하는 2D 물리 익스트랙션 액션입니다. 커스텀 60Hz 강체·스프링
+물리, 화물 7종 + 타이탄 리액터 코어, 구역 4단계, 도크 영구 업그레이드 6종, 크레이지게임즈
+SDK v3(광고 4종·클라우드 세이브·라이프사이클)를 포함합니다. 크레이지게임즈 포털에는
+업로드하지 않았습니다.
