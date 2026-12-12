@@ -15,7 +15,7 @@ def main():
     os.makedirs(DOCS, exist_ok=True)
     httpd, port = serve()
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
         page = browser.new_page(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
         page.goto(f'http://127.0.0.1:{port}/?sdk=off&qa=1')
         page.wait_for_function('window.__OT && window.__OT.getState().ready')

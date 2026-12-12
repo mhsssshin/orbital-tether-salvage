@@ -37,7 +37,7 @@ def main():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
         page = browser.new_page(viewport={'width': 1280, 'height': 720})
         errs = []
         page.on('pageerror', lambda e: errs.append(str(e)))

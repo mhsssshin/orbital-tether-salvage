@@ -8,9 +8,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "store_assets": "node scripts/make_store_assets.mjs"
   },
   "devDependencies": {
+    "mp4-muxer": "^5.2.2",
+    "playwright": "^1.57.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
   }

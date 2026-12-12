@@ -1,10 +1,11 @@
+import os
 import sys, os, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from server import serve
 from playwright.sync_api import sync_playwright
 httpd, port = serve()
 with sync_playwright() as p:
-    b = p.chromium.launch(args=['--no-sandbox'])
+    b = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
     pg = b.new_page(viewport={'width':1920,'height':1080})
     errs=[]
     pg.on('pageerror', lambda e: errs.append(str(e)))

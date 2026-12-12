@@ -57,20 +57,28 @@ export class SaveManager {
       return this.data;
     }
     try {
-      const parsed = JSON.parse(raw) as Partial<SaveData>;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad save');
+      const p = parsed as Record<string, unknown>;
       const base = defaultSave();
+      // every field is type-checked: a string, null or NaN must never leak into the economy
+      const num = (v: unknown, def: number, min = 0, max = Number.MAX_SAFE_INTEGER) =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : def;
+      const ups = (p.upgrades && typeof p.upgrades === 'object' ? p.upgrades : {}) as Record<string, unknown>;
+      const upgrades = { ...base.upgrades };
+      for (const k of Object.keys(upgrades) as UpgradeId[]) upgrades[k] = num(ups[k], 0, 0, 50);
       this.data = {
-        ...base,
-        ...parsed,
-        upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
+        version: 1,
+        credits: num(p.credits, 0),
+        upgrades,
+        bestPayout: num(p.bestPayout, 0),
+        bestZone: num(p.bestZone, 1, 1, 4),
+        totalSalvaged: num(p.totalSalvaged, 0),
+        totalSorties: num(p.totalSorties, 0),
+        artifacts: num(p.artifacts, 0),
+        muted: p.muted === true,
+        titanCleared: p.titanCleared === true,
       };
-      // sanitise numbers
-      this.data.credits = Math.max(0, Math.floor(this.data.credits || 0));
-      this.data.bestPayout = Math.max(0, Math.floor(this.data.bestPayout || 0));
-      this.data.bestZone = Math.min(4, Math.max(1, Math.floor(this.data.bestZone || 1)));
-      for (const k of Object.keys(this.data.upgrades) as UpgradeId[]) {
-        this.data.upgrades[k] = Math.max(0, Math.floor(this.data.upgrades[k] || 0));
-      }
     } catch {
       this.data = defaultSave();
     }

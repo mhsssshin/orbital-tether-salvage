@@ -29,7 +29,8 @@ npm install
 npm run dev          # http://127.0.0.1:5173
 npm run build        # type-check + production build into dist/
 npm run preview      # serve dist/
-npm run package      # dist/ -> release/orbital-tether-salvage-v1.0.0.zip
+npm run package      # dist/ -> release/orbital-tether-salvage-v1.1.0.zip (committed, ready to upload)
+npm run store_assets # covers + preview videos -> store_assets/ (needs CHROME=<path to Chrome>)
 ```
 
 Open the built game from a static file server (the SDK script and ES modules need HTTP).
@@ -128,6 +129,22 @@ Physics constants: `FIXED_DT = 1/60`, `MAX_FRAME_DT = 0.05`, `GRID_CELL = 256`,
 | `?lang=ko` | force the Korean locale |
 | `?qa=1` | expose `window.__OT.qa` hooks used by the automated suite |
 
+## Store assets (ready to submit)
+
+Everything the CrazyGames submission form asks for is in [`store_assets/`](store_assets/):
+
+| File | Use |
+| --- | --- |
+| `cover_landscape_1920x1080.png`, `cover_portrait_800x1200.png`, `cover_square_800x800.png` | The three required covers |
+| `preview_landscape_1920x1080.mp4`, `preview_portrait_1080x1620.mp4` | Preview videos (~18 s, H.264, no audio) |
+| `listing.md` | Title, descriptions, controls, tags, category and the submission settings to pick |
+
+The upload file is `release/orbital-tether-salvage-v1.1.0.zip`. Covers and videos are generated
+from the production build by `scripts/make_store_assets.mjs` (real gameplay with real mouse and
+keyboard input; the `?qa=1` hooks only move between zones, top up fuel and hide world labels).
+
+![Landscape cover](store_assets/cover_landscape_1920x1080.png)
+
 ## Verification
 
 `tests/e2e.py` (Python + Playwright, runs against `dist/`) checks:
@@ -143,8 +160,12 @@ Physics constants: `FIXED_DT = 1/60`, `MAX_FRAME_DT = 0.05`, `GRID_CELL = 256`,
 
 ```bash
 npm run build
-python3 tests/e2e.py          # needs playwright + chromium
+python3 tests/e2e.py          # needs: pip install playwright, then playwright install chromium
+python3 tests/e2e_extra.py    #   or CHROME=<path to an installed Chrome>
 ```
+
+`tests/e2e_extra.py` adds 26 edge-case checks: sortie contracts, a long-flight soak (no body or
+particle leaks), resize spam, corrupted / tampered save data, touch input and input spam.
 
 Supporting probes: `tests/smoke.py` (boot + screenshots), `tests/flow.py` (tether/tow/sling),
 `tests/deep_zone.py` (zones 2-4 hazards), `tests/fps.py` (active-body count and frame rate at
@@ -174,7 +195,7 @@ nested folder, as the portal does) and `tests/shots.py` (docs screenshots).
 - Touch layout now follows `SDK.user.systemInfo.device.type` (fallback: primary coarse
   pointer, or a real touch), so touchscreen laptops keep the desktop layout.
 - Destruction is machinery-only (turrets, drones, crates), in line with PEGI 12.
-- Never committed: `node_modules/`, `dist/`, `release/`, test artifacts (see `.gitignore`).
+- Never committed: `node_modules/`, `dist/`, test artifacts (see `.gitignore`). The release zip in `release/` is committed so the upload file is versioned with the source.
 
 ### 한국어 요약
 

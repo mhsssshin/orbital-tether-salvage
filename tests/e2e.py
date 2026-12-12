@@ -150,6 +150,8 @@ def collect_errors(page, sink, ignore=()):
         if m.type == 'error' and keep(m.text)
         else None,
     )
+    # name the URL of any failed request so a 404 is actionable
+    page.on('response', lambda r: sink.append(f'http {r.status}: {r.url}') if r.status >= 400 and keep(r.url) else None)
 
 
 def attach_tutorial(page):
@@ -561,7 +563,7 @@ def main():
     httpd, port = serve()
     print('serving dist on port', port)
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
         for w, h in VIEWPORTS:
             print(f'--- viewport {w}x{h}')
             run_viewport(browser, port, w, h)

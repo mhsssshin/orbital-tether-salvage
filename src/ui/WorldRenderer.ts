@@ -23,6 +23,8 @@ export class WorldRenderer {
   width = 1280;
   height = 720;
   dpr = 1;
+  /** QA/store capture: hide world-space text (zone names, target label) */
+  cinematic = false;
   atlas: SpriteAtlas;
   private vignette: HTMLCanvasElement | null = null;
   private nebulaPattern: CanvasPattern | null = null;
@@ -257,7 +259,7 @@ export class WorldRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const z of ZONES) {
-      if (z.from === 0) continue;
+      if (z.from === 0 || this.cinematic) continue;
       if (Math.abs(d - z.from) > view) continue;
       ctx.font = `800 30px ${FONT}`;
       ctx.lineWidth = 6;
@@ -926,7 +928,7 @@ export class WorldRenderer {
   private drawTarget(engine: Engine, time: number): void {
     const ctx = this.ctx;
     const target = engine.target;
-    if (!target || !target.active || engine.state !== 'flying') return;
+    if (this.cinematic || !target || !target.active || engine.state !== 'flying') return;
 
     for (const c of engine.targetCandidates) {
       if (!c.active || c === target) continue;

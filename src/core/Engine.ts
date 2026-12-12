@@ -18,7 +18,7 @@ import type { SaveManager } from './SaveManager';
 import { AudioManager } from './AudioManager';
 import { InputManager } from './InputManager';
 import { I18n } from '../game/data/locales';
-import { rollContracts, type ActiveContract, type ContractStat } from '../game/data/contracts';
+import { CONTRACTS, rollContracts, type ActiveContract, type ContractStat } from '../game/data/contracts';
 import { WorldRenderer } from '../ui/WorldRenderer';
 import { DockOverlay } from '../ui/DockOverlay';
 
@@ -1439,6 +1439,8 @@ export class Engine implements HazardHost {
       adPlaying: self.adPlaying,
       modalOpen: self.ui.isModalOpen(),
       dockOpen: self.state === 'docked',
+      particles: self.particles.length,
+      contracts: self.contracts.map((c) => ({ id: c.def.id, target: c.target, progress: c.progress, done: c.done, reward: c.reward })),
     });
     const api: Record<string, unknown> = { getState: state };
     if (qa) {
@@ -1478,12 +1480,31 @@ export class Engine implements HazardHost {
           self.world.add(body);
           return body.id;
         },
+        /** QA: replace this sortie's contracts with fixed ones (tier from bestZone) */
+        forceContracts: (ids: string[]) => {
+          const tier = Math.max(0, Math.min(3, self.save.data.bestZone - 1));
+          self.contracts = ids
+            .map((id) => CONTRACTS.find((c) => c.id === id))
+            .filter((c): c is (typeof CONTRACTS)[number] => !!c)
+            .map((def) => ({ def, target: def.target[tier], reward: def.reward[tier], progress: 0, done: false }));
+          self.ui.renderContracts();
+        },
         clearAround: (radius = 400) => {
           for (const slot of self.generator.slots) {
             if (!slot.body.active) continue;
             if (Math.hypot(slot.body.x - self.player.x, slot.body.y - self.player.y) > radius) continue;
             self.generator.retire(slot, self.time, 40);
           }
+        },
+        cinematic: (v: boolean) => {
+          self.renderer.cinematic = v;
+        },
+        /** render one frame with the camera offset (no simulation step), for key-art capture */
+        renderShifted: (dx: number, dy: number, zoomMul = 1) => {
+          self.camera.x += dx;
+          self.camera.y += dy;
+          self.camera.zoom *= zoomMul;
+          self.render();
         },
         bodyInfo: (id: number) => {
           const b = self.world.bodies.find((x) => x.id === id);

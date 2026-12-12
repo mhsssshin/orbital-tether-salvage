@@ -1,6 +1,5 @@
 node_modules/
 dist/
-release/
 .vite/
 tests/artifacts/
 tests/__pycache__/

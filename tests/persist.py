@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 def main():
     httpd, port = serve()
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
         ctx = browser.new_context(viewport={'width': 1280, 'height': 720})
         page = ctx.new_page()
         errs = []

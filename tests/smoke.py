@@ -17,7 +17,7 @@ def main():
     httpd, port = serve()
     logs = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        browser = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox', '--lang=en-US'])
         page = browser.new_page(viewport={'width': 1280, 'height': 720}, device_scale_factor=1)
         page.on('console', lambda m: logs.append((m.type, m.text)))
         page.on('pageerror', lambda e: logs.append(('pageerror', str(e))))
