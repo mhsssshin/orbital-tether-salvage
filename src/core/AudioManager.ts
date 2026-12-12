@@ -3,7 +3,42 @@
  * which keeps the bundle tiny and the portal happy).
  */
 
+import { Music, makeImpulse, type SongSpec } from './Music';
+
 type Ctx = AudioContext;
+
+/** Industrial-ambient salvage groove: D minor, slow and spacious. */
+const SONG_FLY: SongSpec = {
+  bpm: 96,
+  chords: [
+    [50, 57, 60, 65],
+    [46, 53, 58, 62],
+    [48, 55, 60, 64],
+    [45, 52, 57, 61],
+  ],
+  kick: 'x-----x---x-----',
+  snare: '----x-------x---',
+  hat: '--x---x---x---xx',
+  bass: '0.....0...0..2..',
+  arp: '0.1.2.3.2.1.0.2.',
+  arpOctave: 12,
+  padType: 'sawtooth',
+  arpType: 'triangle',
+  bassType: 'sawtooth',
+  padCutoff: 1200,
+};
+
+const SONG_DOCK: SongSpec = {
+  ...SONG_FLY,
+  bpm: 84,
+  chords: [
+    [53, 57, 60, 64],
+    [50, 53, 57, 60],
+    [46, 53, 57, 62],
+    [48, 55, 58, 64],
+  ],
+  arp: '0...2...1...3...',
+};
 
 function makeNoiseBuffer(ctx: Ctx, seconds = 1): AudioBuffer {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -21,6 +56,9 @@ function makeNoiseBuffer(ctx: Ctx, seconds = 1): AudioBuffer {
 export class AudioManager {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
+  private final: GainNode | null = null;
+  private music: Music | null = null;
+  private musicMode: 'title' | 'fly' | 'dock' = 'title';
   private noise: AudioBuffer | null = null;
   private thrustGain: GainNode | null = null;
   private thrustFilter: BiquadFilterNode | null = null;
@@ -57,10 +95,32 @@ export class AudioManager {
     try {
       const ctx = new AC();
       this.ctx = ctx;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.ratio.value = 4;
+      comp.connect(ctx.destination);
+      this.final = ctx.createGain();
+      this.final.gain.value = this.muted ? 0 : 0.85;
+      this.final.connect(comp);
+      const verb = ctx.createConvolver();
+      verb.buffer = makeImpulse(ctx, 2.8, 2.4);
+      const verbIn = ctx.createGain();
+      verbIn.gain.value = 1;
+      verbIn.connect(verb);
+      const verbOut = ctx.createGain();
+      verbOut.gain.value = 0.42;
+      verb.connect(verbOut);
+      verbOut.connect(this.final);
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.6;
-      this.master.connect(ctx.destination);
+      this.master.gain.value = 0.7;
+      this.master.connect(this.final);
+      const sfxSend = ctx.createGain();
+      sfxSend.gain.value = 0.22;
+      this.master.connect(sfxSend);
+      sfxSend.connect(verbIn);
       this.noise = makeNoiseBuffer(ctx);
+      this.music = new Music(ctx, this.final, verbIn, this.noise);
+      this.setMusic(this.musicMode);
 
       // continuous thruster bed
       const src = ctx.createBufferSource();
@@ -86,9 +146,93 @@ export class AudioManager {
   }
 
   private applyGain(): void {
-    if (!this.master || !this.ctx) return;
-    const target = this.muted || this.adMuted ? 0 : 0.6;
-    this.master.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
+    if (!this.final || !this.ctx) return;
+    const target = this.muted || this.adMuted ? 0 : 0.85;
+    this.final.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
+  }
+
+  setMusic(mode: 'title' | 'fly' | 'dock'): void {
+    this.musicMode = mode;
+    if (!this.music) return;
+    if (mode === 'dock') {
+      this.music.play(SONG_DOCK);
+      this.music.setIntensity(0.5);
+    } else {
+      this.music.play(SONG_FLY);
+      this.music.setIntensity(mode === 'fly' ? 1 : 0.3);
+    }
+  }
+
+  setDanger(v: number): void {
+    this.music?.setDanger(v);
+  }
+
+  private blip(type: OscillatorType, f0: number, f1: number, dur: number, vol: number, delay = 0): void {
+    if (!this.ctx || !this.master) return;
+    const now = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, now);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(now);
+    o.stop(now + dur + 0.02);
+  }
+
+  private whooshN(dur: number, f0: number, f1: number, vol: number): void {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(f0, now);
+    bp.frequency.exponentialRampToValueAtTime(f1, now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(vol, now + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(now, Math.random() * 0.3);
+    src.stop(now + dur + 0.05);
+  }
+
+  /** magnetic grapple shot */
+  tetherFire(): void {
+    this.blip('sawtooth', 1400, 260, 0.16, 0.08);
+    this.blip('sine', 220, 660, 0.12, 0.1, 0.02);
+  }
+
+  sling(power = 1): void {
+    this.whooshN(0.35, 400, 3200, 0.3 * Math.min(1.4, power));
+    this.blip('triangle', 300, 900, 0.18, 0.08);
+  }
+
+  launch(): void {
+    this.whooshN(0.9, 200, 1800, 0.35);
+    this.blip('sawtooth', 80, 220, 0.6, 0.12);
+  }
+
+  pickup(): void {
+    this.blip('sine', 880, 1760, 0.14, 0.12);
+    this.blip('sine', 1320, 2640, 0.14, 0.08, 0.06);
+  }
+
+  purchase(): void {
+    [659, 880, 1318].forEach((f, i) => this.blip('square', f, f, 0.12, 0.06, i * 0.06));
+  }
+
+  zoneStinger(index: number): void {
+    const base = 220 * Math.pow(2, (index - 1) * 3 / 12);
+    [1, 1.5, 2].forEach((m, i) => this.blip('sawtooth', base * m, base * m, 0.7, 0.05, i * 0.12));
   }
 
   /** 0..1 thrust intensity. */
@@ -160,15 +304,15 @@ export class AudioManager {
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(1800, now);
-    lp.frequency.exponentialRampToValueAtTime(180, now + 0.5);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 0.85);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.5, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    g.gain.setValueAtTime(0.7, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
     src.connect(lp);
     lp.connect(g);
     g.connect(this.master);
     src.start(now);
-    src.stop(now + 0.6);
+    src.stop(now + 0.95);
 
     const sub = this.ctx.createOscillator();
     sub.type = 'sine';

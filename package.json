@@ -1,7 +1,7 @@
 {
   "name": "orbital-tether-salvage",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "2D zero-G physics tether action & extraction web game for CrazyGames (TypeScript + Vite + Canvas 2D)",
   "scripts": {

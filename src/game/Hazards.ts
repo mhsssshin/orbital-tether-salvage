@@ -3,7 +3,6 @@
 import { createBody } from '../physics/PhysicsWorld';
 import type { Body, PhysicsWorld } from '../physics/PhysicsWorld';
 import type { AudioManager } from '../core/AudioManager';
-import { roundRect } from './Carrier';
 
 export interface HazardHost {
   world: PhysicsWorld;
@@ -14,6 +13,7 @@ export interface HazardHost {
   burst(x: number, y: number, count: number, color: string, speed: number): void;
   shake(amount: number): void;
   onTurretDestroyed(t: Turret): void;
+  onDroneDestroyed?(d: Body): void;
 }
 
 export interface Turret {
@@ -143,6 +143,7 @@ export class HazardSystem {
       host.burst(body.x, body.y, 20, '#EF4444', 220);
       host.audio.explosion();
       host.shake(6);
+      host.onDroneDestroyed?.(body);
     } else {
       host.audio.impact(0.8);
     }
@@ -340,188 +341,6 @@ export class HazardSystem {
 
   get stormWarning(): boolean {
     return this.storm.phase === 'warn';
-  }
-
-  draw(ctx: CanvasRenderingContext2D, time: number): void {
-    // gravity well
-    ctx.save();
-    ctx.translate(WELL.x, WELL.y);
-    for (let i = 0; i < 4; i++) {
-      const r = 90 + i * 130 + Math.sin(time * 0.9 + i) * 12;
-      ctx.strokeStyle = `rgba(239,68,68,${0.14 - i * 0.025})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 150);
-    g.addColorStop(0, 'rgba(17,19,24,1)');
-    g.addColorStop(0.55, 'rgba(239,68,68,0.22)');
-    g.addColorStop(1, 'rgba(239,68,68,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, 150, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // turrets
-    for (const t of this.turrets) {
-      if (!t.alive) {
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.rotate(t.body.angle);
-        ctx.fillStyle = '#1A1E26';
-        ctx.strokeStyle = '#4B5563';
-        ctx.lineWidth = 2;
-        roundRect(ctx, -30, -22, 60, 44, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = '#EF4444';
-        ctx.beginPath();
-        ctx.moveTo(-16, -12);
-        ctx.lineTo(16, 12);
-        ctx.moveTo(16, -12);
-        ctx.lineTo(-16, 12);
-        ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-      ctx.save();
-      ctx.translate(t.x, t.y);
-      // base
-      ctx.rotate(t.body.angle);
-      ctx.fillStyle = '#20252E';
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 2;
-      roundRect(ctx, -30, -24, 60, 48, 7);
-      ctx.fill();
-      ctx.stroke();
-      // barrel
-      ctx.rotate(t.angle - t.body.angle);
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillRect(0, -7, 46, 14);
-      ctx.fillStyle = t.charging > 0 ? '#F59E0B' : '#EA580C';
-      ctx.fillRect(38, -9, 10, 18);
-      if (t.charging > 0) {
-        const k = 1 - t.charging / 0.85;
-        ctx.fillStyle = `rgba(239,68,68,${0.35 + 0.5 * k})`;
-        ctx.beginPath();
-        ctx.arc(44, 0, 5 + k * 9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (t.flash > 0) {
-        ctx.fillStyle = `rgba(255,255,255,${t.flash * 0.5})`;
-        roundRect(ctx, -30, -24, 60, 48, 7);
-        ctx.fill();
-      }
-      ctx.restore();
-      // hp pips
-      ctx.fillStyle = '#EF4444';
-      for (let i = 0; i < t.hp; i++) {
-        ctx.fillRect(t.x - 15 + i * 11, t.y - 42, 8, 4);
-      }
-    }
-
-    // beams
-    for (const b of this.turretBeams) {
-      const a = Math.max(0, b.life / 0.16);
-      ctx.strokeStyle = `rgba(239,68,68,${a})`;
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255,237,213,${a * 0.9})`;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // mines
-    for (const m of this.mines) {
-      const b = m.body;
-      if (!b.active) continue;
-      const pulse = 0.5 + 0.5 * Math.sin(time * 6 + b.id);
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(b.angle);
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 4;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 11, Math.sin(a) * 11);
-        ctx.lineTo(Math.cos(a) * 20, Math.sin(a) * 20);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#1F2937';
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(45,212,191,${0.35 + pulse * 0.6})`;
-      ctx.beginPath();
-      ctx.arc(0, 0, 4 + pulse * 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // drones
-    for (const d of this.drones) {
-      if (!d.active) continue;
-      const guardian = (d.meta.maxHp ?? 2) >= 6;
-      ctx.save();
-      ctx.translate(d.x, d.y);
-      ctx.rotate(d.angle);
-      ctx.fillStyle = guardian ? '#3F1D1D' : '#1F2430';
-      ctx.strokeStyle = guardian ? '#EF4444' : '#94A3B8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const r = d.r;
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const px = Math.cos(a) * r;
-        const py = Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // eye
-      ctx.fillStyle = `rgba(239,68,68,${0.6 + 0.4 * Math.sin(time * 8 + d.id)})`;
-      ctx.beginPath();
-      ctx.arc(r * 0.25, 0, r * 0.26, 0, Math.PI * 2);
-      ctx.fill();
-      // thruster
-      ctx.fillStyle = 'rgba(245,158,11,0.65)';
-      ctx.fillRect(-r - 8, -3, 8, 6);
-      if (d.flash > 0) {
-        ctx.fillStyle = `rgba(255,255,255,${d.flash * 0.6})`;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-  }
-
-  /** Storm streaks are drawn in screen space by the renderer. */
-  drawStorm(ctx: CanvasRenderingContext2D, w: number, h: number, time: number): void {
-    if (this.storm.phase === 'idle') return;
-    const alpha = this.storm.phase === 'active' ? 0.5 : 0.22;
-    ctx.save();
-    ctx.strokeStyle = `rgba(234,88,12,${alpha})`;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 26; i++) {
-      const seed = i * 127.13;
-      const x = ((seed * 37) % w) + Math.sin(time * 3 + i) * 30;
-      const y = ((seed * 91) % h) + Math.cos(time * 2.2 + i) * 30;
-      const len = 40 + ((i * 17) % 60);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + this.storm.dirX * len, y + this.storm.dirY * len);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 }
 

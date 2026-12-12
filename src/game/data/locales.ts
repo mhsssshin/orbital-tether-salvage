@@ -9,6 +9,8 @@ type Dict = Record<string, string>;
 
 const EN: Dict = {
   title: 'ORBITAL TETHER',
+  contracts: 'CONTRACTS',
+  contract_done: 'CONTRACT COMPLETE',
   subtitle: 'ZERO-G SALVAGE',
   tagline: 'Grapple derelict cargo. Whip it home. Push deeper.',
   launch: 'LAUNCH',
@@ -138,6 +140,8 @@ const KO: Dict = {
   boost: '부스터',
   tether: '테더',
   release_all: '전체 해제',
+  contracts: '의뢰',
+  contract_done: '의뢰 완료',
   gan: 'CR',
   zone_new: '새 구역 도달',
   titan_down: '타이탄 리액터 코어 확보',

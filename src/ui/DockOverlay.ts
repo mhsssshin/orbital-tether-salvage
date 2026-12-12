@@ -12,6 +12,20 @@ import type { AdType } from '../sdk/CrazyGamesAdapter';
 
 const AD_ICON = '<svg class="ad-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9l6 3-6 3z" fill="currentColor"/></svg>';
 
+const SVG = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const ICON_SOUND = SVG('<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>');
+const ICON_MUTE = SVG('<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/>');
+const ICON_PAUSE = SVG('<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>');
+const UPGRADE_ICONS: Record<string, string> = {
+  thrusters: SVG('<path d="M12 2l4 7v6l-4 3-4-3V9z" fill="currentColor" fill-opacity=".25"/><path d="M12 2l4 7v6l-4 3-4-3V9z"/><path d="M10 19l2 3 2-3"/>'),
+  winch: SVG('<circle cx="8" cy="12" r="5"/><circle cx="8" cy="12" r="1.5" fill="currentColor"/><path d="M13 12h5l3-3M18 12l3 3"/>'),
+  multitether: SVG('<circle cx="5" cy="12" r="2.5" fill="currentColor"/><path d="M7 11l12-6M7.5 12h12.5M7 13l12 6"/><circle cx="20" cy="5" r="1.5"/><circle cx="21" cy="12" r="1.5"/><circle cx="20" cy="19" r="1.5"/>'),
+  fuel: SVG('<rect x="6" y="4" width="12" height="17" rx="2" fill="currentColor" fill-opacity=".2"/><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 2h6M13 8l-3 5h4l-3 5"/>'),
+  hull: SVG('<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="currentColor" fill-opacity=".2"/><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M9 12l2 2 4-4"/>'),
+  scanner: SVG('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="16" cy="9" r="1.2" fill="currentColor"/>'),
+};
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, html?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -95,14 +109,15 @@ export class DockOverlay {
           <div class="bar"><i id="hull-fill" class="hull" style="width:100%"></i></div>
         </div>
         <div class="tow" id="tow-val">${t('towing')}: 0 ${t('gan')}</div>
+        <div class="contracts" id="contracts"></div>
       </div>
       <div class="hud-right" id="hud-right">
         <div class="credits">
           <span class="label">${t('credits')}</span>
           <span class="num" id="credits-val">0</span>
         </div>
-        <button class="icon-btn" id="btn-mute" aria-label="Sound">🔊</button>
-        <button class="icon-btn" id="btn-pause" aria-label="Pause">❚❚</button>
+        <button class="icon-btn" id="btn-mute" aria-label="Sound">${ICON_SOUND}</button>
+        <button class="icon-btn" id="btn-pause" aria-label="Pause">${ICON_PAUSE}</button>
       </div>
     `;
     this.root.appendChild(hud);
@@ -444,7 +459,7 @@ export class DockOverlay {
   }
 
   setMutedIcon(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '🔇' : '🔊';
+    this.muteBtn.innerHTML = muted ? ICON_MUTE : ICON_SOUND;
     this.muteBtn.classList.toggle('off', muted);
   }
 
@@ -464,7 +479,7 @@ export class DockOverlay {
       const card = el('div', 'upg');
       card.dataset.id = u.id;
       card.innerHTML = `
-        <div class="upg-icon">${u.icon}</div>
+        <div class="upg-icon">${UPGRADE_ICONS[u.id] ?? u.icon}</div>
         <div class="upg-body">
           <div class="upg-name">${u.name}<span class="lvl">Lv ${level} / ${u.maxLevel}</span></div>
           <div class="upg-effect">${u.effect(level)}</div>
@@ -504,6 +519,48 @@ export class DockOverlay {
       <span>${this.t('salvaged')} <b>${save.totalSalvaged}</b></span>
       <span>${this.t('zone')} <b>${save.bestZone}</b></span>
     `;
+  }
+
+  renderContracts(): void {
+    const box = this.root.querySelector('#contracts') as HTMLElement | null;
+    if (!box) return;
+    const ko = this.i18n.locale === 'ko';
+    const list = this.engine.contracts;
+    if (!list.length) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML =
+      `<div class="ct-head">${this.t('contracts')}</div>` +
+      list
+        .map((c) => {
+          const text = (ko ? c.def.ko : c.def.en).replace('{n}', String(c.target));
+          const prog = c.def.stat === 'zone' || c.def.stat === 'combo' || c.def.stat === 'payout' ? '' : ` ${c.progress}/${c.target}`;
+          return `<div class="ct ${c.done ? 'done' : ''}"><i></i><span>${text}${c.done ? '' : prog}</span><b>+${c.reward}</b></div>`;
+        })
+        .join('');
+  }
+
+  flashUpgrade(id: string): void {
+    const card = this.upgradeGrid.querySelector(`.upg[data-id="${id}"]`) as HTMLElement | null;
+    if (!card) return;
+    card.classList.remove('bought');
+    void card.offsetWidth;
+    card.classList.add('bought');
+  }
+
+  zoneBanner(index: number): void {
+    const z = ZONES[index - 1];
+    if (!z) return;
+    this.root.querySelectorAll('.zone-banner').forEach((n) => n.remove());
+    const b = el('div', 'zone-banner');
+    b.innerHTML = `
+      <div class="zb-kicker">${this.t('zone')} ${z.index}</div>
+      <div class="zb-name" style="color:${z.color}">${z.name.toUpperCase()}</div>
+      <div class="zb-mult" style="background:${z.color}">${z.mult}× ${this.t('gan')}</div>
+    `;
+    this.root.appendChild(b);
+    window.setTimeout(() => b.remove(), 2900);
   }
 
   // ------------------------------------------------------------ HUD

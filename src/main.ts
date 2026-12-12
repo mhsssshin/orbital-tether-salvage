@@ -15,6 +15,16 @@ async function boot(): Promise<void> {
   const save = new SaveManager(adapter);
   save.load();
 
+  // sprites bake text with the bundled font, so wait for it (max 1.5 s)
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load('800 16px Oxanium'), document.fonts.load('500 16px Oxanium')]),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]);
+  } catch {
+    /* fall back to system font */
+  }
+
   const engine = new Engine(canvas, adapter, save, root);
   document.documentElement.lang = engine.i18n.htmlLang;
   await engine.init();

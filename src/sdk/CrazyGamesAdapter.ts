@@ -38,7 +38,7 @@ interface CGSDK {
     setItem?: (key: string, value: string) => void;
   };
   user?: {
-    systemInfo?: { locale?: string; countryCode?: string };
+    systemInfo?: { locale?: string; countryCode?: string; device?: { type?: string } };
   };
 }
 
@@ -72,6 +72,8 @@ export class CrazyGamesAdapter {
   adsAvailable = false;
   simulateAds = false;
   locale = 'en';
+  /** 'desktop' | 'tablet' | 'mobile' from SDK systemInfo, when available */
+  deviceType: string | null = null;
 
   private sdk: CGSDK | null = null;
   private pendingAd = false;
@@ -128,6 +130,7 @@ export class CrazyGamesAdapter {
     }
 
     const sdkLocale = this.sdk?.user?.systemInfo?.locale;
+    this.deviceType = this.sdk?.user?.systemInfo?.device?.type ?? null;
     this.locale = opts.locale || sdkLocale || navigator.language || 'en';
   }
 

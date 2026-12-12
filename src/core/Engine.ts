@@ -18,6 +18,7 @@ import type { SaveManager } from './SaveManager';
 import { AudioManager } from './AudioManager';
 import { InputManager } from './InputManager';
 import { I18n } from '../game/data/locales';
+import { rollContracts, type ActiveContract, type ContractStat } from '../game/data/contracts';
 import { WorldRenderer } from '../ui/WorldRenderer';
 import { DockOverlay } from '../ui/DockOverlay';
 
@@ -32,7 +33,9 @@ export interface Particle {
   maxLife: number;
   color: string;
   size: number;
-  kind: 'spark' | 'smoke';
+  kind: 'spark' | 'smoke' | 'glow' | 'ember' | 'debris';
+  grow?: number;
+  rot?: number;
 }
 
 export interface Shockwave {
@@ -110,6 +113,9 @@ export class Engine implements HazardHost {
   camera = { x: 0, y: 0, zoom: 1, shakeX: 0, shakeY: 0 };
   private shakeAmount = 0;
   damageFlash = 0;
+  screenFlash = 0;
+  private lastZone = 1;
+  private settleTimer = 0;
   private hitstop = 0;
   private impactCooldown = 0;
   private acc = 0;
@@ -134,6 +140,30 @@ export class Engine implements HazardHost {
   popups: Popup[] = [];
 
   stats = { slings: 0, settled: 0, turretsDown: 0, lastReleaseSpeed: 0, bestCombo: 0 };
+  contracts: ActiveContract[] = [];
+  private sortieStats: Record<ContractStat, number> = { deliver: 0, deliverCryo: 0, slings: 0, turrets: 0, zone: 1, combo: 0, payout: 0, vaults: 0, drones: 0 };
+
+  /** bump a per-sortie stat and pay out any contract it completes */
+  track(stat: ContractStat, value: number, absolute = false): void {
+    if (this.state !== 'flying') return;
+    const cur = this.sortieStats[stat];
+    this.sortieStats[stat] = absolute ? Math.max(cur, value) : cur + value;
+    for (const c of this.contracts) {
+      if (c.done || c.def.stat !== stat) continue;
+      c.progress = Math.min(c.target, this.sortieStats[stat]);
+      if (c.progress >= c.target) {
+        c.done = true;
+        this.credits += c.reward;
+        this.sortiePayout += c.reward;
+        this.save.data.credits = this.credits;
+        this.audio.purchase();
+        this.ui.toast(`${this.i18n.t('contract_done')} +${c.reward} ${this.i18n.t('gan')}`);
+        this.addPopup(this.player.x, this.player.y - 70, `+${c.reward} ${this.i18n.t('gan')}`, '#4ADE80', 24);
+        this.glowPuff(this.player.x, this.player.y, '#4ADE80', 90, 0.5);
+      }
+    }
+    this.ui.renderContracts();
+  }
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -148,6 +178,7 @@ export class Engine implements HazardHost {
     this.generator = new WorldGenerator();
     this.renderer = new WorldRenderer(canvas);
     this.input = new InputManager(canvas);
+    this.input.setDeviceType(sdk.deviceType);
     this.adsAvailable = sdk.adsAvailable;
 
     this.player = createBody({
@@ -183,6 +214,7 @@ export class Engine implements HazardHost {
     this.credits = save.data.credits;
     this.audio.setMuted(save.data.muted);
     this.ui = new DockOverlay(root, this, this.i18n, this.input.touchMode);
+    this.input.onTouchModeChange = (touch) => this.ui.setTouchLayout(touch);
     this.ui.setMutedIcon(save.data.muted);
     this.maxFuel = this.fuelForUpgrades();
     this.maxHull = this.hullForUpgrades();
@@ -291,6 +323,21 @@ export class Engine implements HazardHost {
     }
 
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.5);
+    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - dt * 2.5);
+    if (this.state === 'flying') {
+      const lowHull = 1 - this.hull / this.maxHull;
+      const lowFuel = this.fuel < 15 ? 1 - this.fuel / 15 : 0;
+      const zone = zoneAt(Math.hypot(this.player.x, this.player.y)).index;
+      this.audio.setDanger(Math.max(lowHull * 0.8, lowFuel, (zone - 1) / 4));
+      if (zone !== this.lastZone) {
+        this.track('zone', zone, true);
+        if (zone > this.lastZone) {
+          this.audio.zoneStinger(zone);
+          this.ui.zoneBanner(zone);
+        }
+        this.lastZone = zone;
+      }
+    }
     this.shakeAmount *= Math.exp(-dt * 7);
     if (this.shakeAmount < 0.05) this.shakeAmount = 0;
     this.camera.shakeX = (Math.random() - 0.5) * this.shakeAmount;
@@ -429,13 +476,33 @@ export class Engine implements HazardHost {
     if (axisLen > 0.05) {
       const facingCos = Math.cos(this.playerFacing);
       const facingSin = Math.sin(this.playerFacing);
-      this.burst(
-        p.x - facingCos * 22,
-        p.y - facingSin * 22,
-        this.boostActive ? 2 : 1,
-        this.boostActive ? '#FDE68A' : '#EA580C',
-        90 + Math.random() * 70,
-      );
+      const ex = p.x - facingCos * 40;
+      const ey = p.y - facingSin * 40;
+      if (Math.random() < (this.boostActive ? 0.9 : 0.5)) {
+        this.particles.push({
+          x: ex,
+          y: ey,
+          vx: p.vx * 0.3 - facingCos * 120 + (Math.random() - 0.5) * 40,
+          vy: p.vy * 0.3 - facingSin * 120 + (Math.random() - 0.5) * 40,
+          life: 0.5,
+          maxLife: 0.5,
+          color: '#fff',
+          size: 5 + Math.random() * 4,
+          kind: 'smoke',
+          grow: 2.2,
+        });
+      }
+      this.particles.push({
+        x: ex,
+        y: ey,
+        vx: p.vx * 0.5 - facingCos * 260 + (Math.random() - 0.5) * 80,
+        vy: p.vy * 0.5 - facingSin * 260 + (Math.random() - 0.5) * 80,
+        life: 0.25 + Math.random() * 0.2,
+        maxLife: 0.45,
+        color: this.boostActive ? '#FFE08A' : '#FF8A3D',
+        size: 6 + Math.random() * 6,
+        kind: 'ember',
+      });
     }
 
     // fuel
@@ -565,9 +632,11 @@ export class Engine implements HazardHost {
         tension01: 0,
         age: 0,
       });
-      this.burst(b.x, b.y, 5, '#2DD4BF', 90);
+      this.burst(b.x, b.y, 6, '#5EEAD4', 140);
+      this.glowPuff(b.x, b.y, '#5EEAD4', 40, 0.3);
     }
     this.audio.ratchet();
+    this.audio.tetherFire();
     this.firstTetherDone = true;
     if (!this.firstSettleDone) this.guideText = this.i18n.t('drag_carrier');
   }
@@ -581,9 +650,12 @@ export class Engine implements HazardHost {
         this.stats.lastReleaseSpeed = res.tangential;
         if (res.slung) {
           this.stats.slings++;
-          this.addPopup(t.body.x, t.body.y - 24, 'SLING!', '#F59E0B', 20);
-          this.burst(t.body.x, t.body.y, 10, '#F59E0B', 160);
-          this.audio.impact(0.7);
+          this.track('slings', 1);
+          this.addPopup(t.body.x, t.body.y - 24, 'SLING!', '#FBBF24', 24);
+          this.burst(t.body.x, t.body.y, 14, '#FBBF24', 220);
+          this.glowPuff(t.body.x, t.body.y, '#FBBF24', 60, 0.35);
+          this.audio.sling(res.tangential / 400);
+          this.shake(3);
         }
       }
     }
@@ -620,6 +692,7 @@ export class Engine implements HazardHost {
           this.audio.impact(1.2);
           if (hp <= 0) {
             body.meta.locked = false;
+            this.track('vaults', 1);
             this.addPopup(body.x, body.y - 30, 'VAULT BREACHED', '#F59E0B', 18);
             this.shake(7);
           }
@@ -675,8 +748,7 @@ export class Engine implements HazardHost {
       color: '#EA580C',
       width: 7,
     });
-    this.burst(drum.x, drum.y, 32, '#F59E0B', 320);
-    this.burst(drum.x, drum.y, 18, '#EF4444', 200);
+    this.explosionFx(drum.x, drum.y, 1);
 
     for (const b of this.world.bodies) {
       if (!b.active || b === drum) continue;
@@ -717,12 +789,14 @@ export class Engine implements HazardHost {
       if (slot) this.generator.retire(slot, this.time, 26);
       if (cid === 'fuel') {
         this.fuel = Math.min(this.maxFuel + 30, this.fuel + 20);
-        this.addPopup(b.x, b.y - 24, '+20s FUEL', '#FACC15', 18);
+        this.addPopup(b.x, b.y - 24, '+20s FUEL', '#FACC15', 20);
+        this.glowPuff(b.x, b.y, '#FACC15', 70, 0.4);
       } else {
         this.hull = Math.min(this.maxHull, this.hull + 30);
-        this.addPopup(b.x, b.y - 24, '+30 HULL', '#4ADE80', 18);
+        this.addPopup(b.x, b.y - 24, '+30 HULL', '#4ADE80', 20);
+        this.glowPuff(b.x, b.y, '#4ADE80', 70, 0.4);
       }
-      this.audio.settle(1);
+      this.audio.pickup();
     }
   }
 
@@ -755,6 +829,10 @@ export class Engine implements HazardHost {
     this.combo += 1;
     this.comboTimer = SETTLE_COMBO_TIME;
     this.stats.settled += 1;
+    this.track('deliver', 1);
+    if (cid === 'cryo') this.track('deliverCryo', 1);
+    this.track('combo', this.combo, true);
+    this.track('payout', this.sortiePayout, true);
     this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
     this.carrier.beamFlash = 1;
 
@@ -766,7 +844,12 @@ export class Engine implements HazardHost {
       22 + Math.min(10, this.combo * 2),
     );
     if (!silent) this.audio.settle(this.combo);
-    this.burst(body.x, body.y, 12, '#2DD4BF', 180);
+    this.burst(body.x, body.y, 16, '#5EEAD4', 220);
+    this.glowPuff(body.x, body.y, '#5EEAD4', 70, 0.45);
+    this.shockwaves.push({ x: body.x, y: body.y, r0: 10, r1: 90, life: 0.45, maxLife: 0.45, color: '#2DD4BF', width: 3 });
+    if (this.combo >= 2) {
+      this.addPopup(CARRIER.x, CARRIER.y - 165, `COMBO ×${this.combo}`, '#FBBF24', 20 + Math.min(12, this.combo * 2));
+    }
 
     if (!this.firstSettleDone) {
       this.firstSettleDone = true;
@@ -796,8 +879,9 @@ export class Engine implements HazardHost {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.97;
-      p.vy *= 0.97;
+      const drag = p.kind === 'smoke' ? 0.94 : p.kind === 'debris' ? 0.985 : 0.965;
+      p.vx *= drag;
+      p.vy *= drag;
     }
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       this.shockwaves[i].life -= dt;
@@ -809,7 +893,7 @@ export class Engine implements HazardHost {
       p.y -= dt * 18;
       if (p.life <= 0) this.popups.splice(i, 1);
     }
-    if (this.particles.length > 380) this.particles.splice(0, this.particles.length - 380);
+    if (this.particles.length > 600) this.particles.splice(0, this.particles.length - 600);
   }
 
   burst(x: number, y: number, count: number, color: string, speed: number): void {
@@ -830,6 +914,52 @@ export class Engine implements HazardHost {
     }
   }
 
+  glowPuff(x: number, y: number, color: string, size: number, life: number, grow = 1.2): void {
+    this.particles.push({ x, y, vx: 0, vy: 0, life, maxLife: life, color, size, kind: 'glow', grow });
+  }
+
+  smoke(x: number, y: number, scale = 1): void {
+    this.particles.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 30,
+      vy: (Math.random() - 0.5) * 30 - 10,
+      life: 1.4,
+      maxLife: 1.4,
+      color: '#fff',
+      size: 10 * scale,
+      kind: 'smoke',
+      grow: 2.5,
+    });
+  }
+
+  explosionFx(x: number, y: number, scale: number): void {
+    this.screenFlash = Math.min(0.5, this.screenFlash + 0.28 * scale);
+    this.glowPuff(x, y, '#FFF1D6', 120 * scale, 0.25, 0.6);
+    this.glowPuff(x, y, '#FF9A3D', 200 * scale, 0.6, 0.8);
+    this.glowPuff(x, y, '#EF4444', 260 * scale, 0.9, 0.4);
+    for (let i = 0; i < 14 * scale; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 40 + Math.random() * 160;
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1.6, maxLife: 1.6, color: '#fff', size: 14 + Math.random() * 14, kind: 'smoke', grow: 2 });
+    }
+    for (let i = 0; i < 26 * scale; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 200 + Math.random() * 420;
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.5, maxLife: 1, color: Math.random() > 0.4 ? '#FFD27A' : '#FF6A2A', size: 2 + Math.random() * 3, kind: 'spark' });
+    }
+    for (let i = 0; i < 10 * scale; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 100 + Math.random() * 250;
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1.2 + Math.random(), maxLife: 2, color: '#fff', size: 2 + Math.random() * 3, kind: 'debris', rot: Math.random() * 6 });
+    }
+    for (let i = 0; i < 8 * scale; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 60 + Math.random() * 200;
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.6 + Math.random() * 0.6, maxLife: 1.2, color: '#FF8A3D', size: 20 + Math.random() * 20, kind: 'ember' });
+    }
+  }
+
   addPopup(x: number, y: number, text: string, color: string, size = 18): void {
     this.popups.push({ x, y, text, color, size, life: 1.5, maxLife: 1.5 });
   }
@@ -845,15 +975,26 @@ export class Engine implements HazardHost {
     this.hull = Math.max(0, this.hull - applied);
     if (applied > 1) {
       this.damageFlash = Math.min(0.55, this.damageFlash + 0.18);
-      this.shake(4);
+      this.shake(4 + Math.min(8, applied * 0.5));
+      this.player.flash = 1;
       if (source !== 'storm') this.audio.impact(0.7);
     }
     if (this.hull <= 0) this.beginFailure('hull_gone');
   }
 
+  onDroneDestroyed(d: Body): void {
+    this.track('drones', 1);
+    this.explosionFx(d.x, d.y, 0.55);
+    this.addPopup(d.x, d.y - 30, 'DRONE DOWN', '#FCA5A5', 18);
+  }
+
   onTurretDestroyed(t: Turret): void {
     this.stats.turretsDown++;
-    this.addPopup(t.x, t.y - 40, 'TURRET DOWN', '#F59E0B', 18);
+    this.track('turrets', 1);
+    this.addPopup(t.x, t.y - 40, 'TURRET DOWN', '#FBBF24', 22);
+    this.explosionFx(t.x, t.y, 0.8);
+    this.audio.explosion();
+    this.hitstop = Math.max(this.hitstop, 0.06);
   }
 
   // ------------------------------------------------------------ derivations
@@ -895,6 +1036,7 @@ export class Engine implements HazardHost {
 
   startFromTitle(): void {
     this.audio.ensure();
+    this.audio.launch();
     this.ui.hideTitle();
     this.ui.root.classList.remove('hide-hud');
     this.beginSortie();
@@ -962,6 +1104,11 @@ export class Engine implements HazardHost {
     this.save.save();
     this.sdk.gameplayStart();
     this.audio.ensure();
+    this.audio.setMusic('fly');
+    this.lastZone = 1;
+    this.sortieStats = { deliver: 0, deliverCryo: 0, slings: 0, turrets: 0, zone: 1, combo: 0, payout: 0, vaults: 0, drones: 0 };
+    this.contracts = rollContracts(Math.max(1, this.save.data.bestZone));
+    this.ui.renderContracts();
     this.dockPromptVisible = false;
   }
 
@@ -1053,6 +1200,8 @@ export class Engine implements HazardHost {
     this.ui.showDock();
     this.sdk.gameplayStop();
     this.audio.thrust(0);
+    this.audio.setMusic('dock');
+    this.audio.setDanger(0);
   }
 
   private beginFailure(reason: string): void {
@@ -1141,7 +1290,8 @@ export class Engine implements HazardHost {
     this.save.data.credits = this.credits;
     this.save.data.upgrades[id] = level + 1;
     this.save.save();
-    this.audio.settle(3);
+    this.audio.purchase();
+    this.ui.flashUpgrade(id);
     this.ui.renderDock();
   }
 

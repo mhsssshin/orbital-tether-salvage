@@ -75,7 +75,8 @@ src/
 ├── core/
 │   ├── Engine.ts               # fixed 60 Hz loop, tether play, extraction, ads, lifecycle
 │   ├── InputManager.ts         # keyboard + mouse aim + touch stick/buttons
-│   ├── AudioManager.ts         # procedural thruster/ratchet/impact/explosion/settle synth
+│   ├── AudioManager.ts         # procedural SFX + compressor + convolution reverb bus
+│   ├── Music.ts                # generative sequencer (pad/bass/arp/drums, intensity layers)
 │   └── SaveManager.ts          # SDK.data wrapper + localStorage fallback
 ├── sdk/CrazyGamesAdapter.ts    # SDK v3 boundary (local / crazygames / disabled / AdBlock)
 ├── physics/
@@ -85,9 +86,10 @@ src/
 │   ├── WorldGenerator.ts       # zone-weighted procedural slots + pooling/respawn
 │   ├── Carrier.ts              # airlock, tractor beam, dock geometry
 │   ├── Hazards.ts              # turrets, hunter/guardian drones, mines, EM storm, gravity well
-│   └── data/                   # cargo.ts, upgrades.ts, zones.ts, locales.ts (en/ko)
+│   └── data/                   # cargo, upgrades, zones, contracts, locales (en/ko)
 └── ui/
-    ├── WorldRenderer.ts        # industrial vector art, tension glow, particles, radar
+    ├── Sprites.ts              # pre-rendered painted sprite atlas (ship, cargo, carrier, nebula)
+    ├── WorldRenderer.ts        # parallax backdrop, additive lighting, particles, radar
     └── DockOverlay.ts          # HUD, title, dock, pause, ad modals, mobile controls
 ```
 
@@ -151,8 +153,26 @@ nested folder, as the portal does) and `tests/shots.py` (docs screenshots).
 
 ## Notes
 
-- No third-party art, audio or fonts are bundled; every sprite and sound is generated at
-  runtime, which keeps the package tiny and licensing clean.
+- No third-party art or audio is bundled; every sprite, the music and all SFX are generated at
+  runtime, which keeps the package tiny and licensing clean. The only bundled asset is the
+  **Oxanium** font (`src/assets/oxanium.woff2`, SIL Open Font License 1.1, by Severin Meyer).
+
+## v1.1 art & polish pass
+
+- Painted sprite atlas baked at start-up (2× supersampled): shaded tug with grapple claws,
+  12 rock variants, wreck hulls, per-cargo sprites (crates, cryo capsule, vault, drum,
+  quantum core, fuel cell, nanites, Titan reactor), turrets, drones, mines, the carrier.
+- Parallax backdrop: tileable fBm nebula, two star layers, a ringed gas giant, zone tinting,
+  animated zone boundaries with buoys, accretion-disk gravity well, vignette.
+- Additive lighting: engine plumes, tether energy pulses, explosions (flash, fireball,
+  smoke, debris, sparks), tractor-beam rings, screen flash and low-hull warning frame.
+- UI skin: Oxanium font, chamfered steel panels, hazard trims, SVG icons, zone banners.
+- Audio: generative music (calm on dock, full groove in flight, filter opens with danger),
+  reverb bus, new grapple / sling / launch / pickup / purchase / zone stinger SFX.
+- Gameplay: two **sortie contracts** per launch (deliver, sling, combo, turret, vault,
+  drone, zone, payout) with bonus credits, scaled to the furthest zone reached.
+- Touch layout now follows `SDK.user.systemInfo.device.type` (fallback: primary coarse
+  pointer, or a real touch), so touchscreen laptops keep the desktop layout.
 - Destruction is machinery-only (turrets, drones, crates), in line with PEGI 12.
 - Never committed: `node_modules/`, `dist/`, `release/`, test artifacts (see `.gitignore`).
 

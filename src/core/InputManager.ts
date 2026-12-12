@@ -30,6 +30,23 @@ export class InputManager {
   mouse: Vec2 | null = null;
   mouseDown = false;
   touchMode = false;
+  onTouchModeChange: ((touch: boolean) => void) | null = null;
+
+  setDeviceType(type: string | null): void {
+    if (!type) return;
+    const touch = type === 'mobile' || type === 'tablet';
+    if (touch !== this.touchMode) {
+      this.touchMode = touch;
+      this.onTouchModeChange?.(touch);
+    }
+  }
+
+  private onFirstTouch = (): void => {
+    if (!this.touchMode) {
+      this.touchMode = true;
+      this.onTouchModeChange?.(true);
+    }
+  };
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
@@ -39,11 +56,11 @@ export class InputManager {
     window.addEventListener('mouseup', this.onMouseUp);
     canvas.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.touchMode =
-      (navigator.maxTouchPoints ?? 0) > 0 ||
-      'ontouchstart' in window ||
-      matchMedia('(pointer: coarse)').matches ||
-      matchMedia('(any-pointer: coarse)').matches;
+    window.addEventListener('touchstart', this.onFirstTouch, { passive: true });
+    // CrazyGames guideline: decide from system info, not from touch support
+    // (many desktop laptops have touch screens). Primary coarse pointer is the
+    // fallback outside the portal; a real touch later switches layouts.
+    this.touchMode = matchMedia('(pointer: coarse)').matches;
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
